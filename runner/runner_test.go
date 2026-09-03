@@ -28,6 +28,7 @@ func TestRunner_Init_Fail(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	runr := runner.NewRunner(&config)
 	require.NotNil(runr)
@@ -46,6 +47,7 @@ func TestRunner_Start(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	runr := runner.NewRunner(&config)
 	require.NotNil(runr)
@@ -64,6 +66,7 @@ func TestRunner_Start_w_ADD_AnnotatedObjects(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated configmap
 	annotatedConfigMap := configmap
@@ -139,4 +142,83 @@ func TestRunner_Start_w_ADD_AnnotatedObjects(t *testing.T) {
 	updatedS := annotatedSecret
 	updatedS.Data = map[string][]byte{"updateKey": []byte("updateData")}
 	_, _ = config.Client.Clientset.CoreV1().Secrets("myapp").Create(&updatedS)
+}
+
+func TestRunner_Start_IgnoresDisallowedSource(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+	config.SourceNamespaces = []string{"k8s-global-objects"}
+	config.ProtectedNamespaces = []string{}
+	config.Once = true
+	config.RunInterval = 1 * time.Millisecond
+
+	annotatedConfigMap := configmap
+	annotatedConfigMap.ObjectMeta.Name = "disallowed-configmap"
+	annotatedConfigMap.ObjectMeta.Namespace = "myapp"
+	annotatedConfigMap.ObjectMeta.Annotations = map[string]string{"MakeGlobal": "true"}
+	_, err := config.Client.Clientset.CoreV1().ConfigMaps("myapp").Create(&annotatedConfigMap)
+	require.NoError(err)
+
+	annotatedSecret := secret
+	annotatedSecret.ObjectMeta.Name = "disallowed-secret"
+	annotatedSecret.ObjectMeta.Namespace = "myapp"
+	annotatedSecret.ObjectMeta.Annotations = map[string]string{"MakeGlobal": "true"}
+	_, err = config.Client.Clientset.CoreV1().Secrets("myapp").Create(&annotatedSecret)
+	require.NoError(err)
+
+	runr := runner.NewRunner(&config)
+	require.NotNil(runr)
+	defer runr.Close()
+
+	require.NoError(runr.Start())
+
+	_, err = config.Client.Clientset.CoreV1().ConfigMaps("default").Get(annotatedConfigMap.Name, metav1.GetOptions{})
+	require.Error(err)
+	_, err = config.Client.Clientset.CoreV1().Secrets("default").Get(annotatedSecret.Name, metav1.GetOptions{})
+	require.Error(err)
+}
+
+func TestRunner_Start_SkipsProtectedNamespace(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+	config.SourceNamespaces = []string{"myapp"}
+	config.ProtectedNamespaces = []string{"default"}
+	config.Once = true
+	config.RunInterval = 1 * time.Millisecond
+
+	annotatedConfigMap := configmap
+	annotatedConfigMap.ObjectMeta.Name = "protected-configmap"
+	annotatedConfigMap.ObjectMeta.Namespace = "myapp"
+	annotatedConfigMap.ObjectMeta.Annotations = map[string]string{"MakeGlobal": "true"}
+	_, err := config.Client.Clientset.CoreV1().ConfigMaps("myapp").Create(&annotatedConfigMap)
+	require.NoError(err)
+
+	runr := runner.NewRunner(&config)
+	require.NotNil(runr)
+	defer runr.Close()
+
+	require.NoError(runr.Start())
+
+	_, err = config.Client.Clientset.CoreV1().ConfigMaps("default").Get(annotatedConfigMap.Name, metav1.GetOptions{})
+	require.Error(err)
+	res, err := config.Client.Clientset.CoreV1().ConfigMaps("k8s-global-objects").Get(annotatedConfigMap.Name, metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(annotatedConfigMap.Data, res.Data)
+}
+
+func TestRunner_Init_NoSourceNamespaces(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+	runr := runner.NewRunner(&config)
+	require.NotNil(runr)
+	defer runr.Close()
+
+	err := runr.Init()
+	require.EqualError(err, "no source namespaces configured")
 }

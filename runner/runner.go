@@ -16,44 +16,70 @@ type K8S struct {
 }
 
 type Runner struct {
-	client      *K8S
-	runInterval time.Duration
-	done        chan struct{}
-	once        bool
-	debug       bool
-	stopLock    sync.Mutex
-	stopped     bool
+	client              *K8S
+	runInterval         time.Duration
+	done                chan struct{}
+	once                bool
+	debug               bool
+	sourceNamespaces    map[string]bool
+	protectedNamespaces map[string]bool
+	stopLock            sync.Mutex
+	stopped             bool
 }
 
 type Config struct {
-	Client      *K8S
-	RunInterval time.Duration
-	Debug       bool
-	Once        bool
+	Client              *K8S
+	RunInterval         time.Duration
+	Debug               bool
+	Once                bool
+	SourceNamespaces    []string
+	ProtectedNamespaces []string
 }
 
 func DefaultConfig() *Config {
 	return &Config{
-		RunInterval: 30 * time.Second,
-		Client:      &K8S{},
+		RunInterval:         30 * time.Second,
+		Client:              &K8S{},
+		ProtectedNamespaces: []string{"kube-system", "kube-public", "kube-node-lease"},
+		SourceNamespaces:    nil,
 	}
 }
 
 func NewRunner(config *Config) *Runner {
 	runner := &Runner{
-		client:      config.Client,
-		runInterval: config.RunInterval,
-		done:        make(chan struct{}),
-		debug:       config.Debug,
-		once:        config.Once,
+		client:              config.Client,
+		runInterval:         config.RunInterval,
+		done:                make(chan struct{}),
+		debug:               config.Debug,
+		once:                config.Once,
+		sourceNamespaces:    make(map[string]bool),
+		protectedNamespaces: make(map[string]bool),
+	}
+	for _, namespace := range config.SourceNamespaces {
+		runner.sourceNamespaces[namespace] = true
+	}
+	for _, namespace := range config.ProtectedNamespaces {
+		runner.protectedNamespaces[namespace] = true
 	}
 
 	return runner
 }
 
+func (r *Runner) isAllowedSource(namespace string) bool {
+	return r.sourceNamespaces[namespace]
+}
+
+func (r *Runner) isProtectedNamespace(namespace string) bool {
+	return r.protectedNamespaces[namespace]
+}
+
 func (r *Runner) Init() error {
 	log.Debug("Initializing....")
 	defer log.Debug("Initializing Finished")
+
+	if len(r.sourceNamespaces) == 0 {
+		return errors.New("no source namespaces configured")
+	}
 
 	// initial run validations
 	allowed, err := r.ValidateMyAccess()
@@ -68,6 +94,8 @@ func (r *Runner) Init() error {
 
 	log.Infof("Interval %v", r.runInterval)
 	log.Infof("Looking for K8S Objects with Annotation: %v", annotationKey)
+	log.Infof("Allowed source namespaces: %v", r.sourceNamespaces)
+	log.Infof("Protected target namespaces: %v", r.protectedNamespaces)
 	return nil
 }
 
@@ -124,6 +152,10 @@ func (r *Runner) Start() error {
 					if err != nil {
 						continue
 					}
+					if !r.isAllowedSource(namespace.Name) {
+						log.Warnf("Ignoring %v annotation on %v: namespace %v is not an allowed source", annotationKey, configmap.SelfLink, namespace.Name)
+						continue
+					}
 					// if false, will remove
 					if !chkBool {
 						log.Infof("Found %v %v annotation in %v", annotationKey, chkBool, configmap.SelfLink)
@@ -163,6 +195,10 @@ func (r *Runner) Start() error {
 					if err != nil {
 						continue
 					}
+					if !r.isAllowedSource(namespace.Name) {
+						log.Warnf("Ignoring %v annotation on %v: namespace %v is not an allowed source", annotationKey, secret.SelfLink, namespace.Name)
+						continue
+					}
 					// if false, will remove
 					if !chkBool {
 						log.Infof("Found %v %v annotation in %v", annotationKey, chkBool, secret.SelfLink)
@@ -183,6 +219,10 @@ func (r *Runner) Start() error {
 
 			// work
 			for _, namespace := range nsList.Items {
+				if r.isProtectedNamespace(namespace.Name) {
+					log.Debugf("Skipping protected namespace %v", namespace.Name)
+					continue
+				}
 				// check if namespace needs the global object work
 				// Annotated ADD ConfigMap
 				for _, globalConfigMap := range annotatedADDConfigMap {
