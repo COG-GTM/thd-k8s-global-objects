@@ -1,11 +1,13 @@
 package runner_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/homedepot/k8s-global-objects/runner"
 	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestRunner_SecretList(t *testing.T) {
@@ -131,4 +133,62 @@ func TestRunner_DeleteSecret_Fail(t *testing.T) {
 	secret.Name = "nonExistant"
 	err = runr.DeleteSecret("default", secret)
 	require.Error(err)
+}
+
+func TestRunner_UpdateSecret_NotOwned(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+
+	runr := runner.NewRunner(&config)
+	require.NotNil(runr)
+	defer runr.Close()
+
+	updateSecret := unownedSecret
+	updateSecret.Data = map[string][]byte{"other": []byte("data")}
+
+	err := runr.UpdateSecret("default", updateSecret)
+	require.Error(err)
+	require.True(errors.Is(err, runner.ErrNotOwned))
+
+	result, err := config.Client.Clientset.CoreV1().Secrets("default").Get("unowned-secret", metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(map[string][]byte{"some": []byte("data")}, result.Data)
+}
+
+func TestRunner_DeleteSecret_NotOwned(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+
+	runr := runner.NewRunner(&config)
+	require.NotNil(runr)
+	defer runr.Close()
+
+	err := runr.DeleteSecret("default", unownedSecret)
+	require.Error(err)
+	require.True(errors.Is(err, runner.ErrNotOwned))
+
+	result, err := config.Client.Clientset.CoreV1().Secrets("default").Get("unowned-secret", metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(map[string][]byte{"some": []byte("data")}, result.Data)
+}
+
+func TestRunner_CreateSecret_ProtectedNamespace(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+
+	runr := runner.NewRunner(&config)
+	require.NotNil(runr)
+	defer runr.Close()
+
+	newSecret := secret
+	newSecret.Name = "protected-secret"
+	err := runr.CreateSecret("kube-system", newSecret)
+	require.Error(err)
+	require.True(errors.Is(err, runner.ErrProtectedNamespace))
 }
