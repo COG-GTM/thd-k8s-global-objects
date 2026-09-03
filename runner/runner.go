@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,36 +17,43 @@ type K8S struct {
 }
 
 type Runner struct {
-	client      *K8S
-	runInterval time.Duration
-	done        chan struct{}
-	once        bool
-	debug       bool
-	stopLock    sync.Mutex
-	stopped     bool
+	client              *K8S
+	runInterval         time.Duration
+	done                chan struct{}
+	once                bool
+	debug               bool
+	sourceNamespaces    map[string]bool
+	protectedNamespaces map[string]bool
+	stopLock            sync.Mutex
+	stopped             bool
 }
 
 type Config struct {
-	Client      *K8S
-	RunInterval time.Duration
-	Debug       bool
-	Once        bool
+	Client              *K8S
+	RunInterval         time.Duration
+	Debug               bool
+	Once                bool
+	SourceNamespaces    []string
+	ProtectedNamespaces []string
 }
 
 func DefaultConfig() *Config {
 	return &Config{
-		RunInterval: 30 * time.Second,
-		Client:      &K8S{},
+		RunInterval:         30 * time.Second,
+		Client:              &K8S{},
+		ProtectedNamespaces: []string{"kube-system", "kube-public", "kube-node-lease"},
 	}
 }
 
 func NewRunner(config *Config) *Runner {
 	runner := &Runner{
-		client:      config.Client,
-		runInterval: config.RunInterval,
-		done:        make(chan struct{}),
-		debug:       config.Debug,
-		once:        config.Once,
+		client:              config.Client,
+		runInterval:         config.RunInterval,
+		done:                make(chan struct{}),
+		debug:               config.Debug,
+		once:                config.Once,
+		sourceNamespaces:    namespaceSet(config.SourceNamespaces),
+		protectedNamespaces: namespaceSet(config.ProtectedNamespaces),
 	}
 
 	return runner
@@ -54,6 +62,13 @@ func NewRunner(config *Config) *Runner {
 func (r *Runner) Init() error {
 	log.Debug("Initializing....")
 	defer log.Debug("Initializing Finished")
+
+	if len(r.sourceNamespaces) == 0 {
+		return errors.New("no source namespaces configured")
+	}
+
+	log.Infof("Source namespaces %v", configMapKeys(r.sourceNamespaces))
+	log.Infof("Protected namespaces %v", configMapKeys(r.protectedNamespaces))
 
 	// initial run validations
 	allowed, err := r.ValidateMyAccess()
@@ -116,6 +131,12 @@ func (r *Runner) Start() error {
 					arrayConfigMaps = append(arrayConfigMaps, configmap)
 
 					chkGlobal, err := checkAnnotationKey(&configmap)
+					if !r.sourceNamespaces[namespace.Name] {
+						if _, ok := configmap.GetAnnotations()[annotationKey]; ok {
+							log.Warnf("Ignoring %v annotation on %v: namespace %v is not a trusted source namespace", annotationKey, configmap.SelfLink, namespace.Name)
+						}
+						continue
+					}
 					if err != nil {
 						log.WithError(err).Error("bad result from checkAnnotationKey")
 					}
@@ -155,6 +176,12 @@ func (r *Runner) Start() error {
 					arraySecrets = append(arraySecrets, secret)
 
 					chkGlobal, err := checkAnnotationKey(&secret)
+					if !r.sourceNamespaces[namespace.Name] {
+						if _, ok := secret.GetAnnotations()[annotationKey]; ok {
+							log.Warnf("Ignoring %v annotation on %v: namespace %v is not a trusted source namespace", annotationKey, secret.SelfLink, namespace.Name)
+						}
+						continue
+					}
 					if err != nil {
 						log.WithError(err).Error("bad result from checkAnnotationKey")
 					}
@@ -183,6 +210,10 @@ func (r *Runner) Start() error {
 
 			// work
 			for _, namespace := range nsList.Items {
+				if r.protectedNamespaces[namespace.Name] {
+					log.Debugf("Skipping protected namespace %v", namespace.Name)
+					continue
+				}
 				// check if namespace needs the global object work
 				// Annotated ADD ConfigMap
 				for _, globalConfigMap := range annotatedADDConfigMap {
@@ -248,6 +279,36 @@ func (r *Runner) Start() error {
 			return nil
 		}
 	}
+}
+
+func namespaceSet(namespaces []string) map[string]bool {
+	set := make(map[string]bool, len(namespaces))
+	for _, namespace := range namespaces {
+		set[namespace] = true
+	}
+	return set
+}
+
+func configMapKeys(namespaces map[string]bool) []string {
+	keys := make([]string, 0, len(namespaces))
+	for namespace := range namespaces {
+		keys = append(keys, namespace)
+	}
+	return keys
+}
+
+func splitNamespaceList(s string) []string {
+	var namespaces []string
+	for _, namespace := range strings.Split(s, ",") {
+		if namespace = strings.TrimSpace(namespace); namespace != "" {
+			namespaces = append(namespaces, namespace)
+		}
+	}
+	return namespaces
+}
+
+func ParseNamespaceList(s string) []string {
+	return splitNamespaceList(s)
 }
 
 func (r *Runner) Close() {

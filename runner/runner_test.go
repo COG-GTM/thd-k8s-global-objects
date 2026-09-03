@@ -8,6 +8,7 @@ import (
 	"github.com/homedepot/k8s-global-objects/runner"
 	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
+	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -64,6 +65,7 @@ func TestRunner_Start_w_ADD_AnnotatedObjects(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated configmap
 	annotatedConfigMap := configmap
@@ -139,4 +141,124 @@ func TestRunner_Start_w_ADD_AnnotatedObjects(t *testing.T) {
 	updatedS := annotatedSecret
 	updatedS.Data = map[string][]byte{"updateKey": []byte("updateData")}
 	_, _ = config.Client.Clientset.CoreV1().Secrets("myapp").Create(&updatedS)
+}
+
+func TestRunner_Start_IgnoresAnnotationOutsideSourceNamespaces(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+	config.SourceNamespaces = []string{"k8s-global-objects"}
+	config.Once = true
+	config.RunInterval = time.Millisecond
+
+	annotatedConfigMap := v1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "outside-source-configmap",
+			Namespace:   "myapp",
+			Annotations: map[string]string{"MakeGlobal": "true"},
+		},
+		Data: map[string]string{"key": "value"},
+	}
+	_, err := config.Client.Clientset.CoreV1().ConfigMaps("myapp").Create(&annotatedConfigMap)
+	require.NoError(err)
+	annotatedSecret := v1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "outside-source-secret",
+			Namespace:   "myapp",
+			Annotations: map[string]string{"MakeGlobal": "true"},
+		},
+		Data: map[string][]byte{"key": []byte("value")},
+	}
+	_, err = config.Client.Clientset.CoreV1().Secrets("myapp").Create(&annotatedSecret)
+	require.NoError(err)
+
+	runr := runner.NewRunner(&config)
+	defer runr.Close()
+	require.NoError(runr.Start())
+
+	_, err = config.Client.Clientset.CoreV1().ConfigMaps("default").Get(annotatedConfigMap.Name, metav1.GetOptions{})
+	require.Error(err)
+	_, err = config.Client.Clientset.CoreV1().ConfigMaps("k8s-global-objects").Get(annotatedConfigMap.Name, metav1.GetOptions{})
+	require.Error(err)
+	_, err = config.Client.Clientset.CoreV1().Secrets("default").Get(annotatedSecret.Name, metav1.GetOptions{})
+	require.Error(err)
+	_, err = config.Client.Clientset.CoreV1().Secrets("k8s-global-objects").Get(annotatedSecret.Name, metav1.GetOptions{})
+	require.Error(err)
+}
+
+func TestRunner_Start_SkipsProtectedNamespaces(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+	config.SourceNamespaces = []string{"myapp"}
+	config.ProtectedNamespaces = []string{"default"}
+	config.Once = true
+	config.RunInterval = time.Millisecond
+
+	annotatedConfigMap := v1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "protected-target-configmap",
+			Namespace:   "myapp",
+			Annotations: map[string]string{"MakeGlobal": "true"},
+		},
+		Data: map[string]string{"key": "value"},
+	}
+	_, err := config.Client.Clientset.CoreV1().ConfigMaps("myapp").Create(&annotatedConfigMap)
+	require.NoError(err)
+
+	runr := runner.NewRunner(&config)
+	defer runr.Close()
+	require.NoError(runr.Start())
+
+	_, err = config.Client.Clientset.CoreV1().ConfigMaps("default").Get(annotatedConfigMap.Name, metav1.GetOptions{})
+	require.Error(err)
+	_, err = config.Client.Clientset.CoreV1().ConfigMaps("k8s-global-objects").Get(annotatedConfigMap.Name, metav1.GetOptions{})
+	require.NoError(err)
+}
+
+func TestRunner_Start_RemoveDoesNotDeleteUnmanagedObjects(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+	config.SourceNamespaces = []string{"myapp"}
+	config.Once = true
+	config.RunInterval = time.Millisecond
+
+	existingConfigMap := v1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "kube-root-ca.crt"},
+		Data:       map[string]string{"original": "configmap"},
+	}
+	_, err := config.Client.Clientset.CoreV1().ConfigMaps("default").Create(&existingConfigMap)
+	require.NoError(err)
+	sourceConfigMap := existingConfigMap
+	sourceConfigMap.Namespace = "myapp"
+	sourceConfigMap.Annotations = map[string]string{"MakeGlobal": "false"}
+	_, err = config.Client.Clientset.CoreV1().ConfigMaps("myapp").Create(&sourceConfigMap)
+	require.NoError(err)
+
+	existingSecret := v1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "kube-root-ca.crt"},
+		Data:       map[string][]byte{"original": []byte("secret")},
+	}
+	_, err = config.Client.Clientset.CoreV1().Secrets("default").Create(&existingSecret)
+	require.NoError(err)
+	sourceSecret := existingSecret
+	sourceSecret.Namespace = "myapp"
+	sourceSecret.Annotations = map[string]string{"MakeGlobal": "false"}
+	_, err = config.Client.Clientset.CoreV1().Secrets("myapp").Create(&sourceSecret)
+	require.NoError(err)
+
+	runr := runner.NewRunner(&config)
+	defer runr.Close()
+	require.NoError(runr.Start())
+
+	resultConfigMap, err := config.Client.Clientset.CoreV1().ConfigMaps("default").Get(existingConfigMap.Name, metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(existingConfigMap.Data, resultConfigMap.Data)
+	resultSecret, err := config.Client.Clientset.CoreV1().Secrets("default").Get(existingSecret.Name, metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(existingSecret.Data, resultSecret.Data)
 }

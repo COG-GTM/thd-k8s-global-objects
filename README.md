@@ -10,7 +10,7 @@ Supports the following objects types: **ConfigMap** and **Secret** for now
 
 #### Usage
 
-Just add an Annotation with key **MakeGlobal** and value of *true* to add or *false* to remove, to a supported object
+Just add an Annotation with key **MakeGlobal** and value of *true* to add or *false* to remove, to a supported object. Only objects in a namespace listed in `-source-namespaces` are honored; by default this is `k8s-global-objects`, the controller's own namespace. Protected namespaces are never written to, and the controller only overwrites or deletes objects carrying the label `CreatedBy: k8s-global-objects`.
 
 Example:
 ```
@@ -34,6 +34,10 @@ Usage of k8s-global-objects:
         interval to kick off sync (default 1m0s)
   -runonce
         Run App once
+  -source-namespaces string
+        comma-separated namespaces whose MakeGlobal-annotated objects are trusted and replicated (default "k8s-global-objects")
+  -protected-namespaces string
+        comma-separated namespaces that are never written to (default "kube-system,kube-public,kube-node-lease")
 ```
 
 #### Running in kubernetes
