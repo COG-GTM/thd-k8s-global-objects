@@ -109,9 +109,6 @@ func TestRunner_Start_w_ADD_AnnotatedObjects(t *testing.T) {
 	require.NotEmpty(namespaces)
 
 	for _, namespace := range namespaces.Items {
-		if namespace.Name == "default" {
-			continue
-		}
 		t.Log("Checking namespace", namespace.Name)
 		t.Log("Checking for configmap", annotatedConfigMap.Name)
 		confMap, err := config.Client.Clientset.CoreV1().ConfigMaps(namespace.Name).Get(annotatedConfigMap.Name, metav1.GetOptions{})
