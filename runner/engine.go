@@ -119,6 +119,10 @@ func (r *Runner) AddAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, name
 		if !reflect.DeepEqual(globalSecret.Data, myNamespaceSecretObj[globalSecret.Name].Data) {
 			log.Infof("Detected drift in %v Overwriting it with %v", myNamespaceSecretObj[globalSecret.Name].SelfLink, globalSecret.SelfLink)
 			err := r.UpdateSecret(namespace, globalSecret)
+			if errors.Is(err, ErrSecretNotManaged) {
+				log.Warnf("Skipping Secret %v in namespace %v: it was not created by this controller", globalSecret.Name, namespace)
+				return nil
+			}
 			if err != nil {
 				log.WithError(err).Errorf("Failed updating Secret %v in namespace %v", globalSecret.Name, namespace)
 				return err
@@ -144,22 +148,21 @@ func (r *Runner) AddAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, name
 func (r *Runner) RemoveAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, namespace string, globalSecret v1.Secret) error {
 	// creating small map with objects for matching
 	myNamespaceSecrets := make(map[string]bool)
-	myNamespaceSecretObj := make(map[string]v1.Secret)
 	for _, namespaceSecret := range secretMaps[namespace].Secrets {
 		myNamespaceSecrets[namespaceSecret.Name] = true
-		myNamespaceSecretObj[namespaceSecret.Name] = namespaceSecret
 	}
 
 	// check if the namespace have the the global object
 	if myNamespaceSecrets[globalSecret.Name] {
-		if reflect.DeepEqual(globalSecret.Name, myNamespaceSecretObj[globalSecret.Name].Name) {
-			// remove
-			log.Infof("Removing Global Object %v from namespace %v", globalSecret.SelfLink, namespace)
-			err := r.DeleteSecret(namespace, globalSecret)
-			if err != nil {
-				log.WithError(err).Errorf("Failed removing Secret %v from namespace %v", globalSecret.Name, namespace)
-			}
+		// DeleteSecret verifies ownership (CreatedBy label + source namespace) before removing
+		log.Infof("Removing Global Object %v from namespace %v", globalSecret.SelfLink, namespace)
+		err := r.DeleteSecret(namespace, globalSecret)
+		if errors.Is(err, ErrSecretNotManaged) {
+			log.Warnf("Skipping Secret %v in namespace %v: it was not created by this controller", globalSecret.Name, namespace)
 			return nil
+		}
+		if err != nil {
+			log.WithError(err).Errorf("Failed removing Secret %v from namespace %v", globalSecret.Name, namespace)
 		}
 		return nil
 	}
