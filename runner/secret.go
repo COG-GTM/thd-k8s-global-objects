@@ -42,7 +42,7 @@ func (r *Runner) DeleteSecret(namespace string, from v1.Secret) (err error) {
 
 func createSecretObject(from v1.Secret) *v1.Secret {
 	labels := map[string]string{
-		"CreatedBy": "k8s-global-objects",
+		createdByLabelKey: createdByLabelValue,
 	}
 
 	return &v1.Secret{

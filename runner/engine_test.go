@@ -25,6 +25,7 @@ func TestEngine_AddAnnotatedConfigMap(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated configmap
 	annotatedConfigMap := configmap
@@ -79,6 +80,7 @@ func TestEngine_AddAnnotatedConfigMap_Fail(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated configmap
 	annotatedConfigMap := configmap
@@ -122,6 +124,7 @@ func TestEngine_AddAnnotatedConfigMap_Update(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated configmap
 	annotatedConfigMap := configmap
@@ -174,6 +177,7 @@ func TestEngine_AddAnnotatedConfigMap_Update(t *testing.T) {
 	globalConfigMap.ObjectMeta.Name = "storeconfig-global"
 	globalConfigMap.ObjectMeta.SelfLink = "/made/up/path/configmap/" + "storeconfig-global"
 	globalConfigMap.Data = annotatedConfigMap.Data
+	globalConfigMap.ObjectMeta.Labels = map[string]string{"CreatedBy": "k8s-global-objects"}
 	namespaceConfigMaps = append(namespaceConfigMaps, globalConfigMap)
 	for _, tt := range k8s_client {
 		configMapMaps[tt.namespace] = &runner.NamespaceConfigMaps{Configmaps: namespaceConfigMaps}
@@ -210,6 +214,7 @@ func TestEngine_AddAnnotatedConfigMap_Update_Fail(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated configmap
 	annotatedConfigMap := configmap
@@ -249,6 +254,7 @@ func TestEngine_AddAnnotatedConfigMap_Update_Fail(t *testing.T) {
 	globalConfigMap.ObjectMeta.Name = "storeconfig-global"
 	globalConfigMap.ObjectMeta.SelfLink = "/made/up/path/configmap/" + "storeconfig-global"
 	globalConfigMap.Data = annotatedConfigMap.Data
+	globalConfigMap.ObjectMeta.Labels = map[string]string{"CreatedBy": "k8s-global-objects"}
 	namespaceConfigMaps = append(namespaceConfigMaps, globalConfigMap)
 
 	// triggering an update in the annotated
@@ -281,6 +287,7 @@ func TestEngine_RemoveAnnotatedConfigMap(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated configmap
 	annotatedConfigMap := configmap
@@ -324,6 +331,7 @@ func TestEngine_RemoveAnnotatedConfigMap(t *testing.T) {
 	// triggering an update in the annotated to mark for deletion
 	// should delete all configmaps except the global one
 	annotatedConfigMap.ObjectMeta.Annotations = map[string]string{"MakeGlobal": "false"}
+	annotatedConfigMap.ObjectMeta.Labels = map[string]string{"CreatedBy": "k8s-global-objects"}
 	_, err := config.Client.Clientset.CoreV1().ConfigMaps("myapp").Update(&annotatedConfigMap)
 	require.NoError(err)
 
@@ -365,6 +373,7 @@ func TestEngine_AddAnnotatedSecret(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated secret
 	annotatedSecret := secret
@@ -420,6 +429,7 @@ func TestEngine_AddAnnotatedSecret_Fail(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated secret
 	annotatedSecret := secret
@@ -464,6 +474,7 @@ func TestEngine_AddAnnotatedSecret_Update(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated secret
 	annotatedSecret := secret
@@ -516,6 +527,7 @@ func TestEngine_AddAnnotatedSecret_Update(t *testing.T) {
 	globalSecret.ObjectMeta.Name = "mykey-global"
 	globalSecret.ObjectMeta.SelfLink = "/made/up/path/secret/" + "mykey-global"
 	globalSecret.Data = annotatedSecret.Data
+	globalSecret.ObjectMeta.Labels = map[string]string{"CreatedBy": "k8s-global-objects"}
 	namespaceSecret = append(namespaceSecret, globalSecret)
 	for _, tt := range k8s_client {
 		secretMap[tt.namespace] = &runner.NamepaceSecrets{Secrets: namespaceSecret}
@@ -552,6 +564,7 @@ func TestEngine_AddAnnotatedSecret_Update_Fail(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated secret
 	annotatedSecret := secret
@@ -591,6 +604,7 @@ func TestEngine_AddAnnotatedSecret_Update_Fail(t *testing.T) {
 	globalSecret.ObjectMeta.Name = "mykey-global"
 	globalSecret.ObjectMeta.SelfLink = "/made/up/path/secret/" + "mykey-global"
 	globalSecret.Data = annotatedSecret.Data
+	globalSecret.ObjectMeta.Labels = map[string]string{"CreatedBy": "k8s-global-objects"}
 	namespaceSecret = append(namespaceSecret, globalSecret)
 
 	// triggering an update in the annotated
@@ -623,6 +637,7 @@ func TestEngine_RemoveAnnotatedSecret(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated secret
 	annotatedSecret := secret
@@ -667,6 +682,7 @@ func TestEngine_RemoveAnnotatedSecret(t *testing.T) {
 	// triggering an update in the annotated to marke for deletion
 	// should delete all configmaps except the global one
 	annotatedSecret.ObjectMeta.Annotations = map[string]string{"MakeGlobal": "false"}
+	annotatedSecret.ObjectMeta.Labels = map[string]string{"CreatedBy": "k8s-global-objects"}
 	_, err := config.Client.Clientset.CoreV1().Secrets("myapp").Update(&annotatedSecret)
 	require.NoError(err)
 
@@ -696,4 +712,64 @@ func TestEngine_RemoveAnnotatedSecret(t *testing.T) {
 	require.NoError(err)
 	require.NotEmpty(res)
 	require.Equal(res, &annotatedSecret)
+}
+
+func TestEngine_AddAnnotatedConfigMap_DoesNotOverwriteUnmanaged(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+	config.SourceNamespaces = []string{"myapp"}
+
+	existing := v1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "unmanaged-configmap"},
+		Data:       map[string]string{"original": "data"},
+	}
+	_, err := config.Client.Clientset.CoreV1().ConfigMaps("default").Create(&existing)
+	require.NoError(err)
+
+	globalConfigMap := existing
+	globalConfigMap.Namespace = "myapp"
+	globalConfigMap.Data = map[string]string{"replacement": "data"}
+	configMapMaps := map[string]*runner.NamespaceConfigMaps{
+		"default": {Configmaps: []v1.ConfigMap{existing}},
+	}
+
+	runr := runner.NewRunner(&config)
+	defer runr.Close()
+	require.NoError(runr.AddAnnotatedConfigMap(configMapMaps, "default", globalConfigMap))
+
+	res, err := config.Client.Clientset.CoreV1().ConfigMaps("default").Get(existing.Name, metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(existing.Data, res.Data)
+}
+
+func TestEngine_AddAnnotatedSecret_DoesNotOverwriteUnmanaged(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+	config.SourceNamespaces = []string{"myapp"}
+
+	existing := v1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "unmanaged-secret"},
+		Data:       map[string][]byte{"original": []byte("data")},
+	}
+	_, err := config.Client.Clientset.CoreV1().Secrets("default").Create(&existing)
+	require.NoError(err)
+
+	globalSecret := existing
+	globalSecret.Namespace = "myapp"
+	globalSecret.Data = map[string][]byte{"replacement": []byte("data")}
+	secretMaps := map[string]*runner.NamepaceSecrets{
+		"default": {Secrets: []v1.Secret{existing}},
+	}
+
+	runr := runner.NewRunner(&config)
+	defer runr.Close()
+	require.NoError(runr.AddAnnotatedSecret(secretMaps, "default", globalSecret))
+
+	res, err := config.Client.Clientset.CoreV1().Secrets("default").Get(existing.Name, metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(existing.Data, res.Data)
 }

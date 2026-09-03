@@ -21,7 +21,7 @@ spec:
         - name:  k8s-global-objects-app-container
           image: homedepottech/k8s-global-objects:v0.0.1
           imagePullPolicy: Always
-          #args: ["-runinterval", "30s", "-debug"]
+          #args: ["-runinterval", "30s", "-debug", "-source-namespaces", "k8s-global-objects"]
           resources:
             limits:
                cpu: 0.1
