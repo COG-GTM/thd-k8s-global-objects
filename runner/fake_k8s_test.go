@@ -23,6 +23,7 @@ var configmap = v1.ConfigMap{
 	ObjectMeta: metav1.ObjectMeta{
 		Name:        "basic-configmap",
 		Annotations: map[string]string{},
+		Labels:      map[string]string{"CreatedBy": "k8s-global-objects"},
 	},
 	Data: map[string]string{
 		"some": "data",
@@ -37,6 +38,25 @@ var secret = v1.Secret{
 	ObjectMeta: metav1.ObjectMeta{
 		Name:        "basic-secret",
 		Annotations: map[string]string{},
+		Labels:      map[string]string{"CreatedBy": "k8s-global-objects"},
+	},
+	Data: map[string][]byte{
+		"some": []byte("data"),
+	},
+}
+
+var unownedConfigMap = v1.ConfigMap{
+	ObjectMeta: metav1.ObjectMeta{
+		Name: "unowned-configmap",
+	},
+	Data: map[string]string{
+		"some": "data",
+	},
+}
+
+var unownedSecret = v1.Secret{
+	ObjectMeta: metav1.ObjectMeta{
+		Name: "unowned-secret",
 	},
 	Data: map[string][]byte{
 		"some": []byte("data"),
@@ -99,6 +119,7 @@ func fake_simple_client() *runner.K8S {
 	configmap2.ObjectMeta.SelfLink = "/made/up/path/configmap/" + configmap2.ObjectMeta.Name
 	_, _ = client.Clientset.CoreV1().ConfigMaps("default").Create(&configmap2)
 	_, _ = client.Clientset.CoreV1().ConfigMaps(appNamespace).Create(&configmap)
+	_, _ = client.Clientset.CoreV1().ConfigMaps("default").Create(&unownedConfigMap)
 
 	// create secrets
 	secret.ObjectMeta.SelfLink = "/made/up/path/secret/" + secret.ObjectMeta.Name
@@ -112,6 +133,7 @@ func fake_simple_client() *runner.K8S {
 	secret2.ObjectMeta.SelfLink = "/made/up/path/secret/" + secret2.ObjectMeta.Name
 	_, _ = client.Clientset.CoreV1().Secrets("default").Create(&secret2)
 	_, _ = client.Clientset.CoreV1().Secrets(appNamespace).Create(&secret)
+	_, _ = client.Clientset.CoreV1().Secrets("default").Create(&unownedSecret)
 
 	// create service account
 	_, _ = client.Clientset.CoreV1().ServiceAccounts(appNamespace).Create(&v1.ServiceAccount{

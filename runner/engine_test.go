@@ -272,6 +272,35 @@ func TestEngine_AddAnnotatedConfigMap_Update_Fail(t *testing.T) {
 	}
 }
 
+func TestEngine_AddAnnotatedConfigMap_NotOwned(t *testing.T) {
+	require := require.New(t)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+
+	runr := runner.NewRunner(&config)
+	require.NotNil(runr)
+	defer runr.Close()
+
+	targetConfigMap := unownedConfigMap
+	configMapMaps := map[string]*runner.NamespaceConfigMaps{
+		"default": {
+			Configmaps: []v1.ConfigMap{targetConfigMap},
+		},
+	}
+	globalConfigMap := configmap
+	globalConfigMap.Name = targetConfigMap.Name
+	globalConfigMap.Namespace = "myapp"
+	globalConfigMap.Data = map[string]string{"other": "data"}
+
+	err := runr.AddAnnotatedConfigMap(configMapMaps, "default", globalConfigMap)
+	require.NoError(err)
+
+	result, err := config.Client.Clientset.CoreV1().ConfigMaps("default").Get(targetConfigMap.Name, metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(map[string]string{"some": "data"}, result.Data)
+}
+
 func TestEngine_RemoveAnnotatedConfigMap(t *testing.T) {
 	require := require.New(t)
 	log.SetLevel(log.DebugLevel)

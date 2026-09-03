@@ -55,6 +55,10 @@ func (r *Runner) AddAnnotatedConfigMap(configMapMaps map[string]*NamespaceConfig
 		if !reflect.DeepEqual(globalConfigMap.Data, myNamespaceConfigmapObj[globalConfigMap.Name].Data) {
 			log.Infof("Detected drift in %v Overwriting it with %v", myNamespaceConfigmapObj[globalConfigMap.Name].SelfLink, globalConfigMap.SelfLink)
 			err := r.UpdateConfigMap(namespace, globalConfigMap)
+			if isSkippableError(err) {
+				log.WithError(err).Warnf("Skipping ConfigMap %v in namespace %v", globalConfigMap.Name, namespace)
+				return nil
+			}
 			if err != nil {
 				log.WithError(err).Errorf("Failed updating ConfigMap %v in namespace %v", globalConfigMap.Name, namespace)
 				return err
@@ -71,6 +75,10 @@ func (r *Runner) AddAnnotatedConfigMap(configMapMaps map[string]*NamespaceConfig
 	log.Infof("Creating Global Object %v in namespace %v", globalConfigMap.SelfLink, namespace)
 
 	err := r.CreateConfigMap(namespace, globalConfigMap)
+	if isSkippableError(err) {
+		log.WithError(err).Warnf("Skipping ConfigMap %v in namespace %v", globalConfigMap.Name, namespace)
+		return nil
+	}
 	if err != nil {
 		log.WithError(err).Errorf("Failed creating ConfigMap %v in namespace %v", globalConfigMap.Name, namespace)
 		return err
@@ -119,6 +127,10 @@ func (r *Runner) AddAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, name
 		if !reflect.DeepEqual(globalSecret.Data, myNamespaceSecretObj[globalSecret.Name].Data) {
 			log.Infof("Detected drift in %v Overwriting it with %v", myNamespaceSecretObj[globalSecret.Name].SelfLink, globalSecret.SelfLink)
 			err := r.UpdateSecret(namespace, globalSecret)
+			if isSkippableError(err) {
+				log.WithError(err).Warnf("Skipping Secret %v in namespace %v", globalSecret.Name, namespace)
+				return nil
+			}
 			if err != nil {
 				log.WithError(err).Errorf("Failed updating Secret %v in namespace %v", globalSecret.Name, namespace)
 				return err
@@ -134,6 +146,10 @@ func (r *Runner) AddAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, name
 	log.Infof("Creating Global Object %v in namespace %v", globalSecret.SelfLink, namespace)
 
 	err := r.CreateSecret(namespace, globalSecret)
+	if isSkippableError(err) {
+		log.WithError(err).Warnf("Skipping Secret %v in namespace %v", globalSecret.Name, namespace)
+		return nil
+	}
 	if err != nil {
 		log.WithError(err).Errorf("Failed creating Secret %v in namespace %v", globalSecret.Name, namespace)
 		return err

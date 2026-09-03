@@ -17,6 +17,9 @@ func (r *Runner) SecretList(namespace string) (secrets *v1.SecretList, err error
 
 func (r *Runner) CreateSecret(namespace string, from v1.Secret) (err error) {
 	log.Debugf("Creating Secret with name %v in namespace %v", from.Name, namespace)
+	if err = checkProtectedNamespace(namespace); err != nil {
+		return err
+	}
 
 	secret := createSecretObject(from)
 	secret.ObjectMeta.Namespace = namespace
@@ -27,6 +30,9 @@ func (r *Runner) CreateSecret(namespace string, from v1.Secret) (err error) {
 
 func (r *Runner) UpdateSecret(namespace string, from v1.Secret) (err error) {
 	log.Debugf("Updating Secret with name %v in namespace %v", from.Name, namespace)
+	if err = r.checkSecretOwnership(namespace, from.Name); err != nil {
+		return err
+	}
 
 	secret := createSecretObject(from)
 	secret.ObjectMeta.Namespace = namespace
@@ -37,13 +43,27 @@ func (r *Runner) UpdateSecret(namespace string, from v1.Secret) (err error) {
 
 func (r *Runner) DeleteSecret(namespace string, from v1.Secret) (err error) {
 	log.Debugf("Removing Secret %v from namespace %v", from.Name, namespace)
+	if err = r.checkSecretOwnership(namespace, from.Name); err != nil {
+		return err
+	}
 	return r.client.Clientset.CoreV1().Secrets(namespace).Delete(from.Name, &metav1.DeleteOptions{})
 }
 
-func createSecretObject(from v1.Secret) *v1.Secret {
-	labels := map[string]string{
-		"CreatedBy": "k8s-global-objects",
+// checkSecretOwnership fetches the live object and refuses to touch it
+// unless it carries the controller's ownership label.
+func (r *Runner) checkSecretOwnership(namespace, name string) error {
+	if err := checkProtectedNamespace(namespace); err != nil {
+		return err
 	}
+	existing, err := r.client.Clientset.CoreV1().Secrets(namespace).Get(name, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	return checkOwnership("Secret", existing)
+}
+
+func createSecretObject(from v1.Secret) *v1.Secret {
+	labels := ownerLabels()
 
 	return &v1.Secret{
 		TypeMeta: metav1.TypeMeta{
