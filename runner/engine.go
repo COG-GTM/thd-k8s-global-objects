@@ -12,7 +12,9 @@ import (
 
 const (
 	// Annotation to track
-	annotationKey = "MakeGlobal"
+	annotationKey       = "MakeGlobal"
+	managedByLabelKey   = "CreatedBy"
+	managedByLabelValue = "k8s-global-objects"
 )
 
 type NamespaceConfigMaps struct {
@@ -41,6 +43,10 @@ func checkAnnotationKey(object metav1.Object) (string, error) {
 	return annotatedGlobal, nil
 }
 
+func isManagedObject(object metav1.Object) bool {
+	return object != nil && object.GetLabels()[managedByLabelKey] == managedByLabelValue
+}
+
 func (r *Runner) AddAnnotatedConfigMap(configMapMaps map[string]*NamespaceConfigMaps, namespace string, globalConfigMap v1.ConfigMap) error {
 	// creating small map with objects for matching
 	myNamespaceConfigmaps := make(map[string]bool)
@@ -52,8 +58,13 @@ func (r *Runner) AddAnnotatedConfigMap(configMapMaps map[string]*NamespaceConfig
 
 	// check if the namespace have the the global object
 	if myNamespaceConfigmaps[globalConfigMap.Name] {
-		if !reflect.DeepEqual(globalConfigMap.Data, myNamespaceConfigmapObj[globalConfigMap.Name].Data) {
-			log.Infof("Detected drift in %v Overwriting it with %v", myNamespaceConfigmapObj[globalConfigMap.Name].SelfLink, globalConfigMap.SelfLink)
+		existing := myNamespaceConfigmapObj[globalConfigMap.Name]
+		if !isManagedObject(&existing) {
+			log.Warnf("Refusing to overwrite %v in namespace %v: not managed by k8s-global-objects", existing.SelfLink, namespace)
+			return nil
+		}
+		if !reflect.DeepEqual(globalConfigMap.Data, existing.Data) {
+			log.Infof("Detected drift in %v Overwriting it with %v", existing.SelfLink, globalConfigMap.SelfLink)
 			err := r.UpdateConfigMap(namespace, globalConfigMap)
 			if err != nil {
 				log.WithError(err).Errorf("Failed updating ConfigMap %v in namespace %v", globalConfigMap.Name, namespace)
@@ -90,14 +101,15 @@ func (r *Runner) RemoveAnnotatedConfigMap(configMapMaps map[string]*NamespaceCon
 
 	// check if the namespace have the the global object that needs to be removed
 	if myNamespaceConfigmaps[globalConfigMap.Name] {
-		if reflect.DeepEqual(globalConfigMap.Name, myNamespaceConfigmapObj[globalConfigMap.Name].Name) {
-			// remove
-			log.Infof("Removing Global Object %v from namespace %v", globalConfigMap.SelfLink, namespace)
-			err := r.DeleteConfigMap(namespace, globalConfigMap)
-			if err != nil {
-				log.WithError(err).Errorf("Failed removing ConfigMap %v from namespace %v", globalConfigMap.Name, namespace)
-			}
+		existing := myNamespaceConfigmapObj[globalConfigMap.Name]
+		if !isManagedObject(&existing) {
+			log.Warnf("Refusing to overwrite %v in namespace %v: not managed by k8s-global-objects", existing.SelfLink, namespace)
 			return nil
+		}
+		log.Infof("Removing Global Object %v from namespace %v", globalConfigMap.SelfLink, namespace)
+		err := r.DeleteConfigMap(namespace, globalConfigMap)
+		if err != nil {
+			log.WithError(err).Errorf("Failed removing ConfigMap %v from namespace %v", globalConfigMap.Name, namespace)
 		}
 		return nil
 	}
@@ -116,8 +128,13 @@ func (r *Runner) AddAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, name
 
 	// check if the namespace have the the global object
 	if myNamespaceSecrets[globalSecret.Name] {
-		if !reflect.DeepEqual(globalSecret.Data, myNamespaceSecretObj[globalSecret.Name].Data) {
-			log.Infof("Detected drift in %v Overwriting it with %v", myNamespaceSecretObj[globalSecret.Name].SelfLink, globalSecret.SelfLink)
+		existing := myNamespaceSecretObj[globalSecret.Name]
+		if !isManagedObject(&existing) {
+			log.Warnf("Refusing to overwrite %v in namespace %v: not managed by k8s-global-objects", existing.SelfLink, namespace)
+			return nil
+		}
+		if !reflect.DeepEqual(globalSecret.Data, existing.Data) {
+			log.Infof("Detected drift in %v Overwriting it with %v", existing.SelfLink, globalSecret.SelfLink)
 			err := r.UpdateSecret(namespace, globalSecret)
 			if err != nil {
 				log.WithError(err).Errorf("Failed updating Secret %v in namespace %v", globalSecret.Name, namespace)
@@ -152,14 +169,15 @@ func (r *Runner) RemoveAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, n
 
 	// check if the namespace have the the global object
 	if myNamespaceSecrets[globalSecret.Name] {
-		if reflect.DeepEqual(globalSecret.Name, myNamespaceSecretObj[globalSecret.Name].Name) {
-			// remove
-			log.Infof("Removing Global Object %v from namespace %v", globalSecret.SelfLink, namespace)
-			err := r.DeleteSecret(namespace, globalSecret)
-			if err != nil {
-				log.WithError(err).Errorf("Failed removing Secret %v from namespace %v", globalSecret.Name, namespace)
-			}
+		existing := myNamespaceSecretObj[globalSecret.Name]
+		if !isManagedObject(&existing) {
+			log.Warnf("Refusing to overwrite %v in namespace %v: not managed by k8s-global-objects", existing.SelfLink, namespace)
 			return nil
+		}
+		log.Infof("Removing Global Object %v from namespace %v", globalSecret.SelfLink, namespace)
+		err := r.DeleteSecret(namespace, globalSecret)
+		if err != nil {
+			log.WithError(err).Errorf("Failed removing Secret %v from namespace %v", globalSecret.Name, namespace)
 		}
 		return nil
 	}

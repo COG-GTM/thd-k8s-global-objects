@@ -42,7 +42,7 @@ func (r *Runner) DeleteConfigMap(namespace string, from v1.ConfigMap) (err error
 
 func createConfigMapObject(from v1.ConfigMap) *v1.ConfigMap {
 	labels := map[string]string{
-		"CreatedBy": "k8s-global-objects",
+		managedByLabelKey: managedByLabelValue,
 	}
 
 	return &v1.ConfigMap{
