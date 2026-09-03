@@ -103,7 +103,7 @@ func (r *Runner) RemoveAnnotatedConfigMap(configMapMaps map[string]*NamespaceCon
 	if myNamespaceConfigmaps[globalConfigMap.Name] {
 		existing := myNamespaceConfigmapObj[globalConfigMap.Name]
 		if !isManagedObject(&existing) {
-			log.Warnf("Refusing to overwrite %v in namespace %v: not managed by k8s-global-objects", existing.SelfLink, namespace)
+			log.Warnf("Refusing to delete %v in namespace %v: not managed by k8s-global-objects", existing.SelfLink, namespace)
 			return nil
 		}
 		log.Infof("Removing Global Object %v from namespace %v", globalConfigMap.SelfLink, namespace)
@@ -171,7 +171,7 @@ func (r *Runner) RemoveAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, n
 	if myNamespaceSecrets[globalSecret.Name] {
 		existing := myNamespaceSecretObj[globalSecret.Name]
 		if !isManagedObject(&existing) {
-			log.Warnf("Refusing to overwrite %v in namespace %v: not managed by k8s-global-objects", existing.SelfLink, namespace)
+			log.Warnf("Refusing to delete %v in namespace %v: not managed by k8s-global-objects", existing.SelfLink, namespace)
 			return nil
 		}
 		log.Infof("Removing Global Object %v from namespace %v", globalSecret.SelfLink, namespace)
