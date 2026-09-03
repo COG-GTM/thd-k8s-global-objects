@@ -697,3 +697,73 @@ func TestEngine_RemoveAnnotatedSecret(t *testing.T) {
 	require.NotEmpty(res)
 	require.Equal(res, &annotatedSecret)
 }
+
+func TestEngine_AddAnnotatedSecret_SkipsForeignSecret(t *testing.T) {
+	require := require.New(t)
+	log.SetLevel(log.DebugLevel)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+	config.Debug = true
+	config.Once = true
+	config.RunInterval = 1 * time.Millisecond
+
+	// attacker-controlled global secret with the same name as a pre-existing tenant secret in "default"
+	annotatedSecret := secret
+	annotatedSecret.ObjectMeta.Name = secret.Name
+	annotatedSecret.ObjectMeta.Namespace = "myapp"
+	annotatedSecret.ObjectMeta.Annotations = map[string]string{"MakeGlobal": "true"}
+	annotatedSecret.Data = map[string][]byte{"evil": []byte("data")}
+
+	runr := runner.NewRunner(&config)
+	require.NotNil(runr)
+	defer runr.Close()
+
+	existing, err := config.Client.Clientset.CoreV1().Secrets("default").Get(secret.Name, metav1.GetOptions{})
+	require.NoError(err)
+
+	secretMap := make(map[string]*runner.NamepaceSecrets)
+	secretMap["default"] = &runner.NamepaceSecrets{Secrets: []v1.Secret{*existing}}
+
+	err = runr.AddAnnotatedSecret(secretMap, "default", annotatedSecret)
+	require.NoError(err)
+
+	res, err := config.Client.Clientset.CoreV1().Secrets("default").Get(secret.Name, metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(secret.Data, res.Data)
+	require.Empty(res.Labels["CreatedBy"])
+}
+
+func TestEngine_RemoveAnnotatedSecret_SkipsForeignSecret(t *testing.T) {
+	require := require.New(t)
+	log.SetLevel(log.DebugLevel)
+
+	config := *runner.DefaultConfig()
+	config.Client = fake_simple_client()
+	config.Debug = true
+	config.Once = true
+	config.RunInterval = 1 * time.Millisecond
+
+	annotatedSecret := secret
+	annotatedSecret.ObjectMeta.Name = secret.Name
+	annotatedSecret.ObjectMeta.Namespace = "myapp"
+	annotatedSecret.ObjectMeta.Annotations = map[string]string{"MakeGlobal": "false"}
+
+	runr := runner.NewRunner(&config)
+	require.NotNil(runr)
+	defer runr.Close()
+
+	existing, err := config.Client.Clientset.CoreV1().Secrets("default").Get(secret.Name, metav1.GetOptions{})
+	require.NoError(err)
+
+	secretMap := make(map[string]*runner.NamepaceSecrets)
+	secretMap["default"] = &runner.NamepaceSecrets{Secrets: []v1.Secret{*existing}}
+
+	err = runr.RemoveAnnotatedSecret(secretMap, "default", annotatedSecret)
+	require.NoError(err)
+
+	res, err := config.Client.Clientset.CoreV1().Secrets("default").Get(secret.Name, metav1.GetOptions{})
+	require.NoError(err)
+	require.NotEmpty(res)
+	require.Equal(secret.Data, res.Data)
+}
