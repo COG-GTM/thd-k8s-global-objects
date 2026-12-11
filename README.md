@@ -18,6 +18,10 @@ Annotations in any other namespace are ignored.
 The controller only overwrites or removes objects it created itself (label `CreatedBy: k8s-global-objects`);
 same-named objects owned by anyone else are left untouched. It never writes into `kube-system`, `kube-public` or `kube-node-lease`.
 
+Upgrading: annotations in namespaces that are no longer authorized are ignored, including `MakeGlobal: "false"`, and nothing is
+removed from protected namespaces. Copies created there by earlier versions stay in place; find them with
+`kubectl get configmaps,secrets -A -l CreatedBy=k8s-global-objects` and delete the ones you no longer need.
+
 Example:
 ```
 apiVersion: v1
@@ -50,7 +54,7 @@ Look at **deploy** folder
 #### Run Time Log
 - Adding and Updating
 ```console
-$ k8s-global-objects -runinterval 30s
+$ k8s-global-objects -runinterval 30s -sourcenamespaces default
 INFO[2019-01-22 23:20:22] Starting K8S Global Objects Runner
 INFO[2019-01-22 23:20:22] Validating Action: list in Resource: namespaces
 INFO[2019-01-22 23:20:22] Validating Action: get in Resource: configmaps
@@ -75,8 +79,6 @@ INFO[2019-01-22 23:21:22] Starting Global Object Sync
 INFO[2019-01-22 23:21:22] Found Annotations in /api/v1/namespaces/default/configmaps/storeconfig
 INFO[2019-01-22 23:21:22] Found Annotations in /api/v1/namespaces/default/configmaps/testtesttest
 INFO[2019-01-22 23:21:25] Detected drift in /api/v1/namespaces/istio-system/configmaps/testtesttest Overwriting it with /api/v1/namespaces/default/configmaps/testtesttest
-INFO[2019-01-22 23:21:26] Detected drift in /api/v1/namespaces/kube-public/configmaps/testtesttest Overwriting it with /api/v1/namespaces/default/configmaps/testtesttest
-INFO[2019-01-22 23:21:26] Detected drift in /api/v1/namespaces/kube-system/configmaps/testtesttest Overwriting it with /api/v1/namespaces/default/configmaps/testtesttest
 INFO[2019-01-22 23:21:26] Detected drift in /api/v1/namespaces/monitoring/configmaps/testtesttest Overwriting it with /api/v1/namespaces/default/configmaps/testtesttest
 INFO[2019-01-22 23:21:26] Detected drift in /api/v1/namespaces/new-namespace/configmaps/testtesttest Overwriting it with /api/v1/namespaces/default/configmaps/testtesttest
 INFO[2019-01-22 23:21:26] Detected drift in /api/v1/namespaces/pricing-data-service/configmaps/testtesttest Overwriting it with /api/v1/namespaces/default/configmaps/testtesttest
@@ -97,7 +99,7 @@ INFO[2019-01-22 23:22:25] Sync Finished
 ```
 - Removing
 ```console
-$ k8s-global-objects -runinterval 10s
+$ k8s-global-objects -runinterval 10s -sourcenamespaces default
 INFO[2019-01-31 16:46:35] Starting K8S Global Objects Runner
 INFO[2019-01-31 16:46:35] Validating Action: list in Resource: namespaces
 INFO[2019-01-31 16:46:36] Validating Action: get in Resource: configmaps
@@ -116,8 +118,6 @@ INFO[2019-01-31 16:46:46] Starting Global Object Sync
 INFO[2019-01-31 16:46:47] Found MakeGlobal true annotation in /api/v1/namespaces/default/configmaps/storeconfig
 INFO[2019-01-31 16:46:47] Found MakeGlobal false annotation in /api/v1/namespaces/default/configmaps/testtesttest
 INFO[2019-01-31 16:46:54] Removing Global Object /api/v1/namespaces/default/configmaps/testtesttest from namespace istio-system
-INFO[2019-01-31 16:46:54] Removing Global Object /api/v1/namespaces/default/configmaps/testtesttest from namespace kube-public
-INFO[2019-01-31 16:46:54] Removing Global Object /api/v1/namespaces/default/configmaps/testtesttest from namespace kube-system
 INFO[2019-01-31 16:46:54] Removing Global Object /api/v1/namespaces/default/configmaps/testtesttest from namespace monitoring
 INFO[2019-01-31 16:46:54] Removing Global Object /api/v1/namespaces/default/configmaps/testtesttest from namespace new-namespace
 INFO[2019-01-31 16:46:54] Removing Global Object /api/v1/namespaces/default/configmaps/testtesttest from namespace pricing-data-service
