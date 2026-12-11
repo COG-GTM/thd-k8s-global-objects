@@ -2,6 +2,7 @@ package runner
 
 import (
 	"errors"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -15,14 +16,25 @@ type K8S struct {
 	Clientset kubernetes.Interface
 }
 
+// DefaultSourceNamespace is the namespace the controller is deployed to (see deploy folder)
+const DefaultSourceNamespace = "k8s-global-objects"
+
+// Global objects are never written into these namespaces
+var protectedNamespaces = map[string]bool{
+	"kube-system":     true,
+	"kube-public":     true,
+	"kube-node-lease": true,
+}
+
 type Runner struct {
-	client      *K8S
-	runInterval time.Duration
-	done        chan struct{}
-	once        bool
-	debug       bool
-	stopLock    sync.Mutex
-	stopped     bool
+	client           *K8S
+	runInterval      time.Duration
+	done             chan struct{}
+	once             bool
+	debug            bool
+	sourceNamespaces map[string]bool
+	stopLock         sync.Mutex
+	stopped          bool
 }
 
 type Config struct {
@@ -30,22 +42,31 @@ type Config struct {
 	RunInterval time.Duration
 	Debug       bool
 	Once        bool
+	// Namespaces whose MakeGlobal annotations are honored; annotations anywhere else are ignored
+	SourceNamespaces []string
 }
 
 func DefaultConfig() *Config {
 	return &Config{
-		RunInterval: 30 * time.Second,
-		Client:      &K8S{},
+		RunInterval:      30 * time.Second,
+		Client:           &K8S{},
+		SourceNamespaces: []string{DefaultSourceNamespace},
 	}
 }
 
 func NewRunner(config *Config) *Runner {
+	sourceNamespaces := make(map[string]bool)
+	for _, ns := range config.SourceNamespaces {
+		sourceNamespaces[ns] = true
+	}
+
 	runner := &Runner{
-		client:      config.Client,
-		runInterval: config.RunInterval,
-		done:        make(chan struct{}),
-		debug:       config.Debug,
-		once:        config.Once,
+		client:           config.Client,
+		runInterval:      config.RunInterval,
+		done:             make(chan struct{}),
+		debug:            config.Debug,
+		once:             config.Once,
+		sourceNamespaces: sourceNamespaces,
 	}
 
 	return runner
@@ -68,7 +89,17 @@ func (r *Runner) Init() error {
 
 	log.Infof("Interval %v", r.runInterval)
 	log.Infof("Looking for K8S Objects with Annotation: %v", annotationKey)
+	log.Infof("Authorized source namespaces: %v", r.SourceNamespaces())
 	return nil
+}
+
+func (r *Runner) SourceNamespaces() []string {
+	namespaces := make([]string, 0, len(r.sourceNamespaces))
+	for ns := range r.sourceNamespaces {
+		namespaces = append(namespaces, ns)
+	}
+	sort.Strings(namespaces)
+	return namespaces
 }
 
 func (r *Runner) Start() error {
@@ -124,6 +155,10 @@ func (r *Runner) Start() error {
 					if err != nil {
 						continue
 					}
+					if !r.sourceNamespaces[namespace.Name] {
+						log.Warnf("Ignoring %v annotation in %v: namespace %v is not an authorized source", annotationKey, configmap.SelfLink, namespace.Name)
+						continue
+					}
 					// if false, will remove
 					if !chkBool {
 						log.Infof("Found %v %v annotation in %v", annotationKey, chkBool, configmap.SelfLink)
@@ -161,6 +196,10 @@ func (r *Runner) Start() error {
 					// emoty result or non bool = no global object annotation
 					chkBool, err := strconv.ParseBool(chkGlobal)
 					if err != nil {
+						continue
+					}
+					if !r.sourceNamespaces[namespace.Name] {
+						log.Warnf("Ignoring %v annotation in %v: namespace %v is not an authorized source", annotationKey, secret.SelfLink, namespace.Name)
 						continue
 					}
 					// if false, will remove

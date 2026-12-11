@@ -64,6 +64,7 @@ func TestRunner_Start_w_ADD_AnnotatedObjects(t *testing.T) {
 	config.Debug = true
 	config.Once = true
 	config.RunInterval = 1 * time.Millisecond
+	config.SourceNamespaces = []string{"myapp"}
 
 	// create annotated configmap
 	annotatedConfigMap := configmap
