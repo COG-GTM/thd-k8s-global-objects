@@ -2,7 +2,9 @@ package main
 
 import (
 	"flag"
+	"io/ioutil"
 	"os"
+	"strings"
 	"time"
 
 	"k8s.io/client-go/util/homedir"
@@ -19,13 +21,18 @@ var (
 	runInterval time.Duration
 	runOnce     bool
 	debug       bool
+
+	sourceNamespaces string
 )
+
+const serviceAccountNamespaceFile = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
 
 func init() {
 	flag.StringVar(&kubeconfig, "kubeconfig", homedir.HomeDir()+"/.kube/config", "KUBECONFIG location")
 	flag.DurationVar(&runInterval, "runinterval", time.Second*60, "interval to kick off sync")
 	flag.BoolVar(&runOnce, "runonce", false, "Run App once")
 	flag.BoolVar(&debug, "debug", false, "Debug")
+	flag.StringVar(&sourceNamespaces, "sourcenamespaces", "", "Comma-separated namespaces allowed to declare MakeGlobal objects (default: the controller's own namespace)")
 	flag.Parse()
 
 	log.SetOutput(os.Stdout)
@@ -48,6 +55,26 @@ func init() {
 	log.Debugf("Flag runinterval: %v", runInterval)
 	log.Debugf("Flag runOnce: %v", runOnce)
 	log.Debugf("Flag debug: %v", debug)
+	log.Debugf("Flag sourcenamespaces: %v", sourceNamespaces)
+}
+
+// resolveSourceNamespaces returns the namespaces whose MakeGlobal annotations are trusted.
+// Without the flag only the namespace the controller runs in is trusted.
+func resolveSourceNamespaces() []string {
+	namespaces := make([]string, 0)
+	for _, ns := range strings.Split(sourceNamespaces, ",") {
+		if ns = strings.TrimSpace(ns); ns != "" {
+			namespaces = append(namespaces, ns)
+		}
+	}
+	if len(namespaces) > 0 {
+		return namespaces
+	}
+
+	if ns, err := ioutil.ReadFile(serviceAccountNamespaceFile); err == nil && strings.TrimSpace(string(ns)) != "" {
+		return []string{strings.TrimSpace(string(ns))}
+	}
+	return []string{runner.DefaultSourceNamespace}
 }
 
 func main() {
@@ -81,6 +108,8 @@ func main() {
 			RunInterval: runInterval,
 			Debug:       debug,
 			Once:        runOnce,
+
+			SourceNamespaces: resolveSourceNamespaces(),
 		}
 
 		log.Info("Starting K8S Global Objects Runner")

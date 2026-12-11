@@ -13,6 +13,9 @@ import (
 const (
 	// Annotation to track
 	annotationKey = "MakeGlobal"
+	// Label stamped on every object the controller creates; only objects carrying it are updated or removed
+	managedByLabelKey   = "CreatedBy"
+	managedByLabelValue = "k8s-global-objects"
 )
 
 type NamespaceConfigMaps struct {
@@ -42,18 +45,25 @@ func checkAnnotationKey(object metav1.Object) (string, error) {
 }
 
 func (r *Runner) AddAnnotatedConfigMap(configMapMaps map[string]*NamespaceConfigMaps, namespace string, globalConfigMap v1.ConfigMap) error {
+	if protectedNamespaces[namespace] {
+		log.Debugf("Skipping protected namespace %v for global object %v", namespace, globalConfigMap.SelfLink)
+		return nil
+	}
+
 	// creating small map with objects for matching
-	myNamespaceConfigmaps := make(map[string]bool)
 	myNamespaceConfigmapObj := make(map[string]v1.ConfigMap)
 	for _, namespaceCM := range configMapMaps[namespace].Configmaps {
-		myNamespaceConfigmaps[namespaceCM.Name] = true
 		myNamespaceConfigmapObj[namespaceCM.Name] = namespaceCM
 	}
 
 	// check if the namespace have the the global object
-	if myNamespaceConfigmaps[globalConfigMap.Name] {
-		if !reflect.DeepEqual(globalConfigMap.Data, myNamespaceConfigmapObj[globalConfigMap.Name].Data) {
-			log.Infof("Detected drift in %v Overwriting it with %v", myNamespaceConfigmapObj[globalConfigMap.Name].SelfLink, globalConfigMap.SelfLink)
+	if existing, ok := myNamespaceConfigmapObj[globalConfigMap.Name]; ok {
+		if existing.Labels[managedByLabelKey] != managedByLabelValue {
+			log.Warnf("Not overwriting %v with %v: object is not managed by %v", existing.SelfLink, globalConfigMap.SelfLink, managedByLabelValue)
+			return nil
+		}
+		if !reflect.DeepEqual(globalConfigMap.Data, existing.Data) {
+			log.Infof("Detected drift in %v Overwriting it with %v", existing.SelfLink, globalConfigMap.SelfLink)
 			err := r.UpdateConfigMap(namespace, globalConfigMap)
 			if err != nil {
 				log.WithError(err).Errorf("Failed updating ConfigMap %v in namespace %v", globalConfigMap.Name, namespace)
@@ -80,17 +90,20 @@ func (r *Runner) AddAnnotatedConfigMap(configMapMaps map[string]*NamespaceConfig
 }
 
 func (r *Runner) RemoveAnnotatedConfigMap(configMapMaps map[string]*NamespaceConfigMaps, namespace string, globalConfigMap v1.ConfigMap) error {
+	if protectedNamespaces[namespace] {
+		log.Debugf("Skipping protected namespace %v for global object %v", namespace, globalConfigMap.SelfLink)
+		return nil
+	}
+
 	// creating small map with objects for matching
-	myNamespaceConfigmaps := make(map[string]bool)
 	myNamespaceConfigmapObj := make(map[string]v1.ConfigMap)
 	for _, namespaceCM := range configMapMaps[namespace].Configmaps {
-		myNamespaceConfigmaps[namespaceCM.Name] = true
 		myNamespaceConfigmapObj[namespaceCM.Name] = namespaceCM
 	}
 
 	// check if the namespace have the the global object that needs to be removed
-	if myNamespaceConfigmaps[globalConfigMap.Name] {
-		if reflect.DeepEqual(globalConfigMap.Name, myNamespaceConfigmapObj[globalConfigMap.Name].Name) {
+	if existing, ok := myNamespaceConfigmapObj[globalConfigMap.Name]; ok {
+		if existing.Labels[managedByLabelKey] == managedByLabelValue {
 			// remove
 			log.Infof("Removing Global Object %v from namespace %v", globalConfigMap.SelfLink, namespace)
 			err := r.DeleteConfigMap(namespace, globalConfigMap)
@@ -106,18 +119,25 @@ func (r *Runner) RemoveAnnotatedConfigMap(configMapMaps map[string]*NamespaceCon
 }
 
 func (r *Runner) AddAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, namespace string, globalSecret v1.Secret) error {
+	if protectedNamespaces[namespace] {
+		log.Debugf("Skipping protected namespace %v for global object %v", namespace, globalSecret.SelfLink)
+		return nil
+	}
+
 	// creating small map with objects for matching
-	myNamespaceSecrets := make(map[string]bool)
 	myNamespaceSecretObj := make(map[string]v1.Secret)
 	for _, namespaceSecret := range secretMaps[namespace].Secrets {
-		myNamespaceSecrets[namespaceSecret.Name] = true
 		myNamespaceSecretObj[namespaceSecret.Name] = namespaceSecret
 	}
 
 	// check if the namespace have the the global object
-	if myNamespaceSecrets[globalSecret.Name] {
-		if !reflect.DeepEqual(globalSecret.Data, myNamespaceSecretObj[globalSecret.Name].Data) {
-			log.Infof("Detected drift in %v Overwriting it with %v", myNamespaceSecretObj[globalSecret.Name].SelfLink, globalSecret.SelfLink)
+	if existing, ok := myNamespaceSecretObj[globalSecret.Name]; ok {
+		if existing.Labels[managedByLabelKey] != managedByLabelValue {
+			log.Warnf("Not overwriting %v with %v: object is not managed by %v", existing.SelfLink, globalSecret.SelfLink, managedByLabelValue)
+			return nil
+		}
+		if !reflect.DeepEqual(globalSecret.Data, existing.Data) {
+			log.Infof("Detected drift in %v Overwriting it with %v", existing.SelfLink, globalSecret.SelfLink)
 			err := r.UpdateSecret(namespace, globalSecret)
 			if err != nil {
 				log.WithError(err).Errorf("Failed updating Secret %v in namespace %v", globalSecret.Name, namespace)
@@ -142,17 +162,20 @@ func (r *Runner) AddAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, name
 }
 
 func (r *Runner) RemoveAnnotatedSecret(secretMaps map[string]*NamepaceSecrets, namespace string, globalSecret v1.Secret) error {
+	if protectedNamespaces[namespace] {
+		log.Debugf("Skipping protected namespace %v for global object %v", namespace, globalSecret.SelfLink)
+		return nil
+	}
+
 	// creating small map with objects for matching
-	myNamespaceSecrets := make(map[string]bool)
 	myNamespaceSecretObj := make(map[string]v1.Secret)
 	for _, namespaceSecret := range secretMaps[namespace].Secrets {
-		myNamespaceSecrets[namespaceSecret.Name] = true
 		myNamespaceSecretObj[namespaceSecret.Name] = namespaceSecret
 	}
 
 	// check if the namespace have the the global object
-	if myNamespaceSecrets[globalSecret.Name] {
-		if reflect.DeepEqual(globalSecret.Name, myNamespaceSecretObj[globalSecret.Name].Name) {
+	if existing, ok := myNamespaceSecretObj[globalSecret.Name]; ok {
+		if existing.Labels[managedByLabelKey] == managedByLabelValue {
 			// remove
 			log.Infof("Removing Global Object %v from namespace %v", globalSecret.SelfLink, namespace)
 			err := r.DeleteSecret(namespace, globalSecret)

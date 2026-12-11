@@ -12,13 +12,19 @@ Supports the following objects types: **ConfigMap** and **Secret** for now
 
 Just add an Annotation with key **MakeGlobal** and value of *true* to add or *false* to remove, to a supported object
 
+Only objects in an authorized source namespace are honored (by default the namespace the controller runs in; see `-sourcenamespaces`).
+Annotations in any other namespace are ignored.
+
+The controller only overwrites or removes objects it created itself (label `CreatedBy: k8s-global-objects`);
+same-named objects owned by anyone else are left untouched. It never writes into `kube-system`, `kube-public` or `kube-node-lease`.
+
 Example:
 ```
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: someconfigmap
-  namespace: default
+  namespace: k8s-global-objects
   annotations:
     MakeGlobal: "true" # or "false"
 ```
@@ -34,6 +40,8 @@ Usage of k8s-global-objects:
         interval to kick off sync (default 1m0s)
   -runonce
         Run App once
+  -sourcenamespaces string
+        Comma-separated namespaces allowed to declare MakeGlobal objects (default: the controller's own namespace)
 ```
 
 #### Running in kubernetes
