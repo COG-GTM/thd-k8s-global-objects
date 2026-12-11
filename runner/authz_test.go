@@ -84,15 +84,43 @@ func TestRunner_Start_ProtectedNamespace_Refused(t *testing.T) {
 	}, Data: map[string]string{"some": "config"}}
 	_, err = client.Clientset.CoreV1().ConfigMaps(appNamespace).Create(&globalCM)
 	require.NoError(err)
+	globalSecret := v1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name: "mykey-global", Namespace: appNamespace,
+		Annotations: map[string]string{"MakeGlobal": "true"},
+	}, Data: map[string][]byte{"some": []byte("secret")}}
+	_, err = client.Clientset.CoreV1().Secrets(appNamespace).Create(&globalSecret)
+	require.NoError(err)
+
+	// a managed copy left in kube-system by an earlier version must not be touched either
+	legacyCM := v1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name: "legacy-global", Namespace: "kube-system",
+		Labels: map[string]string{"CreatedBy": "k8s-global-objects"},
+	}, Data: map[string]string{"old": "data"}}
+	_, err = client.Clientset.CoreV1().ConfigMaps("kube-system").Create(&legacyCM)
+	require.NoError(err)
+	legacySource := v1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name: "legacy-global", Namespace: appNamespace,
+		Annotations: map[string]string{"MakeGlobal": "true"},
+	}, Data: map[string]string{"new": "data"}}
+	_, err = client.Clientset.CoreV1().ConfigMaps(appNamespace).Create(&legacySource)
+	require.NoError(err)
 
 	require.NoError(runr.Start())
 
 	res, err := client.Clientset.CoreV1().ConfigMaps("default").Get(globalCM.Name, metav1.GetOptions{})
 	require.NoError(err)
 	require.Equal(globalCM.Data, res.Data)
+	sec, err := client.Clientset.CoreV1().Secrets("default").Get(globalSecret.Name, metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(globalSecret.Data, sec.Data)
 
 	_, err = client.Clientset.CoreV1().ConfigMaps("kube-system").Get(globalCM.Name, metav1.GetOptions{})
-	require.Error(err, "global object written into kube-system")
+	require.Error(err, "global configmap written into kube-system")
+	_, err = client.Clientset.CoreV1().Secrets("kube-system").Get(globalSecret.Name, metav1.GetOptions{})
+	require.Error(err, "global secret written into kube-system")
+	res, err = client.Clientset.CoreV1().ConfigMaps("kube-system").Get(legacyCM.Name, metav1.GetOptions{})
+	require.NoError(err)
+	require.Equal(legacyCM.Data, res.Data, "managed configmap in kube-system overwritten")
 }
 
 func foreignConfigMapMaps(t *testing.T, runr *runner.Runner) map[string]*runner.NamespaceConfigMaps {
