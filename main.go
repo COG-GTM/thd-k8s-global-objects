@@ -32,7 +32,7 @@ func init() {
 	flag.DurationVar(&runInterval, "runinterval", time.Second*60, "interval to kick off sync")
 	flag.BoolVar(&runOnce, "runonce", false, "Run App once")
 	flag.BoolVar(&debug, "debug", false, "Debug")
-	flag.StringVar(&sourceNamespaces, "sourcenamespaces", "", "Comma-separated namespaces allowed to declare MakeGlobal objects (default: the controller's own namespace)")
+	flag.StringVar(&sourceNamespaces, "sourcenamespaces", "", "Comma-separated namespaces allowed to declare MakeGlobal objects (default: the controller's own namespace, or k8s-global-objects when running outside a cluster)")
 	flag.Parse()
 
 	log.SetOutput(os.Stdout)

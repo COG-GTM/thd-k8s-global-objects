@@ -45,7 +45,7 @@ Usage of k8s-global-objects:
   -runonce
         Run App once
   -sourcenamespaces string
-        Comma-separated namespaces allowed to declare MakeGlobal objects (default: the controller's own namespace)
+        Comma-separated namespaces allowed to declare MakeGlobal objects (default: the controller's own namespace, or k8s-global-objects when running outside a cluster)
 ```
 
 #### Running in kubernetes
