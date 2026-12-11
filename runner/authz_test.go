@@ -182,3 +182,46 @@ func TestEngine_ManagedConfigMap_UpdatedAndRemoved(t *testing.T) {
 	_, err = client.Clientset.CoreV1().ConfigMaps("default").Get(global.Name, metav1.GetOptions{})
 	require.Error(err)
 }
+
+// MakeGlobal=false from an authorized source still removes the controller's replicas through Start.
+func TestRunner_Start_AuthorizedSourceRemoval(t *testing.T) {
+	require := require.New(t)
+	runr, client := authzTestRunner(t)
+
+	globalCM := v1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name: "retired-global", Namespace: appNamespace,
+		Annotations: map[string]string{"MakeGlobal": "true"},
+	}, Data: map[string]string{"some": "config"}}
+	_, err := client.Clientset.CoreV1().ConfigMaps(appNamespace).Create(&globalCM)
+	require.NoError(err)
+	globalSecret := v1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name: "retired-global", Namespace: appNamespace,
+		Annotations: map[string]string{"MakeGlobal": "true"},
+	}, Data: map[string][]byte{"some": []byte("secret")}}
+	_, err = client.Clientset.CoreV1().Secrets(appNamespace).Create(&globalSecret)
+	require.NoError(err)
+
+	require.NoError(runr.Start())
+	_, err = client.Clientset.CoreV1().ConfigMaps("default").Get(globalCM.Name, metav1.GetOptions{})
+	require.NoError(err)
+	_, err = client.Clientset.CoreV1().Secrets("default").Get(globalSecret.Name, metav1.GetOptions{})
+	require.NoError(err)
+
+	globalCM.Annotations = map[string]string{"MakeGlobal": "false"}
+	_, err = client.Clientset.CoreV1().ConfigMaps(appNamespace).Update(&globalCM)
+	require.NoError(err)
+	globalSecret.Annotations = map[string]string{"MakeGlobal": "false"}
+	_, err = client.Clientset.CoreV1().Secrets(appNamespace).Update(&globalSecret)
+	require.NoError(err)
+
+	// a Once runner is closed after its first sync, so run the next sync with a new one
+	runr = runner.NewRunner(&runner.Config{Client: client, RunInterval: time.Millisecond, Once: true, SourceNamespaces: []string{appNamespace}})
+	defer runr.Close()
+	require.NoError(runr.Start())
+	_, err = client.Clientset.CoreV1().ConfigMaps("default").Get(globalCM.Name, metav1.GetOptions{})
+	require.Error(err, "managed configmap replica not removed")
+	_, err = client.Clientset.CoreV1().Secrets("default").Get(globalSecret.Name, metav1.GetOptions{})
+	require.Error(err, "managed secret replica not removed")
+	_, err = client.Clientset.CoreV1().ConfigMaps(appNamespace).Get(globalCM.Name, metav1.GetOptions{})
+	require.NoError(err, "source configmap must stay")
+}
